@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Pro Downloader</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        /* Glassmorphism Utilities */
+        .glass {
+            background: rgba(17, 24, 39, 0.7);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .glass-input {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+            transition: all 0.3s ease;
+        }
+
+        .glass-input:focus {
+            background: rgba(0, 0, 0, 0.5);
+            border-color: #3b82f6;
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+
+        /* Custom Scrollbar for Terminal */
+        .terminal-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .terminal-scroll::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+
+        .terminal-scroll::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+
+        body {
+            background-image: radial-gradient(circle at top right, #1e1b4b, #0f172a);
+            min-height: 100vh;
+        }
+    </style>
+</head>
+
+<body class="text-white font-sans antialiased overflow-hidden flex flex-col h-screen">
+
+    <!-- Top Bar -->
+    <header
+        class="h-16 border-b border-gray-700/50 glass flex items-center justify-between px-6 shrink-0 relative z-20">
+        <div class="flex items-center gap-3">
+            <i class="fa-brands fa-youtube text-red-500 text-2xl"></i>
+            <h1
+                class="text-lg font-bold tracking-wide bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">
+                YouTube Pro <span class="text-xs font-mono bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded ml-2">V3.0
+                    Web</span></h1>
+        </div>
+        <div class="flex items-center gap-4 text-xs text-gray-400">
+            <div id="status-indicator" class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                <span>Server Active</span>
+            </div>
+            <div class="glass px-3 py-1 rounded">yt-dlp: Master</div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex overflow-hidden relative z-10">
+
+        <!-- Sidebar (Settings) -->
+        <aside class="w-80 glass border-r border-gray-700/50 flex flex-col shrink-0">
+            <div class="p-5 overflow-y-auto flex-1 space-y-6">
+
+
+
+
+
+                <!-- Section 2: Cookie (Optional) -->
+                <div>
+                    <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">2. 登入身分 (可選)</h3>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">瀏覽器 Cookie</label>
+                            <select id="browser-select" class="w-full glass-input rounded px-3 py-2 text-sm">
+                                <option value="無" selected>無 (公開影片)</option>
+                                <option value="chrome">Chrome</option>
+                                <option value="edge">Edge</option>
+                                <option value="firefox">Firefox</option>
+                                <option value="brave">Brave</option>
+                            </select>
+                        </div>
+                        <div class="p-2 rounded bg-blue-500/10 border border-blue-500/20 text-xs text-blue-200">
+                            <i class="fa-solid fa-info-circle mr-1"></i> 僅年齡限制或私人影片需要登入
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 3: Format & Path -->
+                <div>
+                    <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">3. 下載配置 (Config)</h3>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-1">下載路徑</label>
+                            <div class="flex gap-2">
+                                <input type="text" id="dl-path" value="{{ config.download_path }}"
+                                    class="flex-1 glass-input rounded px-3 py-2 text-xs font-mono">
+                                <button onclick="browseFolder()"
+                                    class="glass px-3 py-2 rounded hover:bg-white/10 text-gray-300">
+                                    <i class="fa-solid fa-folder-open"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between p-2 rounded glass hover:bg-white/5 transition">
+                            <span class="text-sm">僅下載音訊 (MP3)</span>
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="audio-only" class="sr-only peer">
+                                <div
+                                    class="w-9 h-5 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600">
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Actions -->
+            <div class="p-4 border-t border-gray-700/50 bg-black/20">
+                <button onclick="cleanCache()"
+                    class="w-full py-2 rounded text-sm font-medium text-gray-400 hover:text-white hover:bg-white/10 transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-broom"></i> 清除快取 (Fix Loops)
+                </button>
+            </div>
+        </aside>
+
+        <!-- Right: Workspace -->
+        <div class="flex-1 flex flex-col min-w-0 bg-black/20">
+
+            <!-- Analyzer Bar -->
+            <div class="p-6">
+                <div class="max-w-4xl mx-auto">
+                    <div class="relative group">
+                        <div
+                            class="absolute -inset-0.5 bg-gradient-to-r from-pink-600 to-purple-600 rounded-lg blur opacity-50 group-hover:opacity-100 transition duration-1000 group-hover:duration-200">
+                        </div>
+                        <div class="relative flex bg-gray-900 rounded-lg p-1">
+                            <input type="text" id="url-input" placeholder="貼上 YouTube 影片或播放清單網址..."
+                                class="w-full bg-transparent text-white px-4 py-3 focus:outline-none placeholder-gray-500">
+                            <button onclick="analyzeUrl()" id="analyze-btn"
+                                class="bg-indigo-600 hover:bg-indigo-500 text-white px-6 rounded font-medium transition flex items-center gap-2 shadow-lg shadow-indigo-500/30">
+                                <i class="fa-solid fa-magnifying-glass"></i> <span id="analyze-text">分析</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Content Area (Scrollable) -->
+            <div class="flex-1 overflow-y-auto px-6 pb-6 terminal-scroll" id="content-area">
+
+                <!-- Initial State -->
+                <div id="empty-state" class="h-full flex flex-col items-center justify-center text-gray-500">
+                    <i class="fa-brands fa-youtube text-6xl mb-4 opacity-20"></i>
+                    <p>等待分析...</p>
+                </div>
+
+                <!-- Results Grid (Hidden by default) -->
+                <div id="results-container" class="hidden max-w-5xl mx-auto space-y-4">
+                    <!-- Playlist Header -->
+                    <div id="playlist-header" class="hidden glass p-4 rounded-lg flex items-center justify-between">
+                        <h2 class="font-bold text-lg text-white" id="playlist-title">Playlist Title</h2>
+                        <span class="px-2 py-1 bg-purple-500/20 text-purple-300 text-xs rounded">Playlist</span>
+                    </div>
+
+                    <!-- Video Cards Container -->
+                    <div id="cards-grid" class="grid grid-cols-1 gap-4">
+                        <!-- Cards injected by JS -->
+                    </div>
+
+                    <!-- Floating Action Button for Download (Appears when has content) -->
+                    <div class="sticky bottom-4 flex justify-center pt-4">
+                        <button onclick="startDownload()"
+                            class="bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500 text-white px-8 py-3 rounded-full font-bold shadow-lg shadow-green-500/30 flex items-center gap-2 transform transition hover:scale-105 active:scale-95">
+                            <i class="fa-solid fa-download"></i> 開始下載
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Terminal/Console (Collapsible) -->
+            <div class="h-48 glass border-t border-gray-700/50 flex flex-col shrink-0">
+                <div
+                    class="flex items-center justify-between px-4 py-2 bg-black/20 text-xs text-gray-400 border-b border-gray-700/50">
+                    <span class="font-mono"><i class="fa-solid fa-terminal mr-2"></i>OUTPUT_CONSOLE</span>
+                    <button onclick="clearConsole()" class="hover:text-white"><i class="fa-solid fa-trash"></i></button>
+                </div>
+                <div id="console-output"
+                    class="flex-1 p-4 font-mono text-xs text-green-400 overflow-y-auto terminal-scroll space-y-1">
+                    <div class="text-gray-500">System Ready... Waiting for commands.</div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script src="/static/js/app.js"></script>
+</body>
+
+</html>

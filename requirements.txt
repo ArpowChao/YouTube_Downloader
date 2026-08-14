@@ -1,0 +1,6 @@
+yt-dlp[default]
+ttkbootstrap
+flask
+requests
+mutagen
+pycryptodomex
