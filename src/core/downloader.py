@@ -1,5 +1,6 @@
 import os
 import sys
+import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -47,6 +48,52 @@ class DownloaderService:
     def __init__(self):
         self._cancel_requested = False
 
+    @staticmethod
+    def get_js_runtime_options() -> Dict:
+        """
+        Locates a supported JS runtime (Node.js, Deno, Bun) and returns
+        the dict formatted for yt-dlp params['js_runtimes'].
+        """
+        base_dir = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.getcwd()
+        portable_node = os.path.join(base_dir, 'nodejs_runtime', 'node.exe' if sys.platform == 'win32' else 'node')
+        if os.path.exists(portable_node):
+            logger.info(f"JS Engine: Using portable Node.js ({portable_node})")
+            return {'node': {'path': portable_node}}
+
+        system_node = shutil.which('node')
+        if not system_node and sys.platform == 'win32':
+            default_node = r"C:\Program Files\nodejs\node.exe"
+            if os.path.exists(default_node):
+                system_node = default_node
+        if system_node and os.path.exists(system_node):
+            logger.info(f"JS Engine: Using system Node.js ({system_node})")
+            return {'node': {'path': system_node}}
+
+        deno = shutil.which('deno')
+        if deno and os.path.exists(deno):
+            logger.info(f"JS Engine: Using system Deno ({deno})")
+            return {'deno': {'path': deno}}
+
+        bun = shutil.which('bun')
+        if bun and os.path.exists(bun):
+            logger.info(f"JS Engine: Using system Bun ({bun})")
+            return {'bun': {'path': bun}}
+
+        logger.warning("JS Engine: 未找到 Node.js / Deno 等 JS 引擎，部分影片可能受限。")
+        return {}
+
+    @staticmethod
+    def get_client_extractor_args(client_mode: str = "auto") -> Dict:
+        """
+        Configures player clients via extractor_args.
+        mweb + android + web yields optimal format extraction and avoids 403.
+        """
+        mode = (client_mode or "auto").lower().strip()
+        if mode == "auto" or not mode:
+            return {'youtube': {'player_client': ['mweb', 'android', 'web']}}
+        else:
+            return {'youtube': {'player_client': [mode]}}
+
     def get_cookie_options(self, browser: str, profile: str, manual_path: Optional[str] = None) -> Dict:
         options = {}
         if manual_path and os.path.exists(manual_path):
@@ -56,7 +103,7 @@ class DownloaderService:
             options['cookiesfrombrowser'] = (browser, profile)
             logger.info(f"Using cookies from {browser} ({profile}).")
         else:
-            if os.path.exists(COOKIES_FILE):
+            if os.path.exists(COOKIES_FILE) and os.path.getsize(COOKIES_FILE) > 50:
                 options['cookiefile'] = COOKIES_FILE
                 logger.info("Using cached cookies.txt")
         return options
@@ -77,7 +124,12 @@ class DownloaderService:
             'noplaylist': True, 
             'extract_flat': 'in_playlist',
             'logger': YtdlpLoggerAdapter(),
+            'extractor_args': self.get_client_extractor_args("auto"),
         }
+        
+        js_opts = self.get_js_runtime_options()
+        if js_opts:
+            ydl_opts['js_runtimes'] = js_opts
         
         if user_agent:
              ydl_opts['user_agent'] = user_agent
@@ -86,16 +138,11 @@ class DownloaderService:
         cookie_opts = self.get_cookie_options(browser, profile, manual_cookie)
         ydl_opts.update(cookie_opts)
 
-        # Smart Client Selection: Use Android only if NO cookies are present
-        if not cookie_opts:
-            ydl_opts['client'] = 'android'
-
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
             
             if info.get('_type') == 'playlist':
                 logger.info(f"Playlist detected: {info.get('title')}")
-                # If flat extracted, we have entries.
                 return info
             else:
                 logger.info(f"Video detected: {info.get('title')}")
@@ -116,7 +163,12 @@ class DownloaderService:
             'logger': YtdlpLoggerAdapter(),
             'progress_hooks': [progress_hook],
             'noplaylist': True,
+            'extractor_args': self.get_client_extractor_args(options.client),
         }
+        
+        js_opts = self.get_js_runtime_options()
+        if js_opts:
+            ydl_opts['js_runtimes'] = js_opts
         
         if options.user_agent:
             ydl_opts['user_agent'] = options.user_agent
@@ -140,40 +192,10 @@ class DownloaderService:
 
         ydl_opts.update(self.get_cookie_options(options.browser, options.profile, options.cookie_file))
         
-        # Client Selection Logic
+        # Client specific throttling protections
         client_mode = options.client.lower()
-        if client_mode != 'auto' and client_mode:
-            # User forced specific client
-            ydl_opts['client'] = client_mode
-            logger.info(f"Forcing client: {client_mode}")
-            
-            # Throttling protection for mobile clients
-            if client_mode in ['android', 'ios']:
-                ydl_opts['concurrent_fragment_downloads'] = 1
-        else:
-
-            # Auto / Smart Mode
-            portable_node = os.path.join(os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.getcwd(), 'nodejs_runtime', 'node.exe')
-            system_node = r"C:\Program Files\nodejs\node.exe"
-            
-            node_exe = None
-            if os.path.exists(portable_node):
-                node_exe = portable_node
-                logger.info(f"Auto Mode: Detected Portable Node.js at {node_exe}")
-            elif os.path.exists(system_node):
-                node_exe = system_node
-                logger.info(f"Auto Mode: Detected System Node.js at {node_exe}")
-
-            if node_exe:
-                # If Node.js is available, use it to solve challenges (mimic Web Browser)
-                # We do NOT set 'client' here, letting it default to 'web' (standard browser behavior)
-                ydl_opts['js_runtimes'] = {'node': {'args': [node_exe]}}
-                logger.info(f"Auto Mode: Enabled JS Engine.")
-            else:
-                # Fallback: If no JS runtime, use iOS client which is robust against 403s without JS
-                ydl_opts['client'] = 'ios'
-                ydl_opts['concurrent_fragment_downloads'] = 1
-                logger.info("Auto Mode: Node.js not found. Fallback to 'iOS' client.")
+        if client_mode in ['android', 'ios']:
+            ydl_opts['concurrent_fragment_downloads'] = 1
 
         total = len(tasks)
         for i, item in enumerate(tasks, 1):
@@ -184,12 +206,7 @@ class DownloaderService:
             custom_title = item.get('title')
             url = item.get('url')
             
-            # Sanitize filename handling is done by yt-dlp mostly, but we set outtmpl
-            # If custom title is provided, use it. Otherwise use default template.
             if custom_title:
-                # We need to escape custom_title or trust yt-dlp to handle common chars. 
-                # Better: allow yt-dlp to fill extension.
-                # Note: 'outtmpl' keys: 'default' or specific.
                 ydl_opts['outtmpl'] = os.path.join(options.path, f"{custom_title}.%(ext)s")
             else:
                 ydl_opts['outtmpl'] = os.path.join(options.path, "%(title)s.%(ext)s")
